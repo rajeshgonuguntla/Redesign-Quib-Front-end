@@ -1,4 +1,6 @@
 import { Navigate, Outlet, useLocation } from 'react-router';
+import { useEffect, useState } from 'react';
+import { fetchOnboarding } from './api/user';
 
 const TOKEN_KEY = 'token';
 
@@ -81,9 +83,22 @@ export function ProtectedRoute() {
 }
 
 export function PublicOnlyRoute() {
+  const [redirectTo, setRedirectTo] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!isTokenValid()) {
+      return;
+    }
+    fetchOnboarding()
+      .then((state) => setRedirectTo(state.completed ? '/home' : '/onboarding'))
+      .catch(() => setRedirectTo('/onboarding'));
+  }, []);
+
   if (isTokenValid()) {
-    const hasInterests = !!localStorage.getItem('quib_interests');
-    return <Navigate to={hasInterests ? '/home' : '/onboarding'} replace />;
+    if (!redirectTo) {
+      return null;
+    }
+    return <Navigate to={redirectTo} replace />;
   }
 
   return <Outlet />;

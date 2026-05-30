@@ -3,6 +3,9 @@ import { Link, useNavigate } from 'react-router';
 import { clearToken } from '../auth';
 import { FileText, Settings as SettingsIcon, Search, LogOut, ChevronDown, Sun, Moon } from 'lucide-react';
 import { useTheme, getC } from './ThemeContext';
+import type { UserProfile } from '../api/types';
+import { userDisplayName, userInitials } from '../api/types';
+import { fetchProfile } from '../api/user';
 
 interface DarkLayoutProps {
   children: ReactNode;
@@ -26,7 +29,12 @@ export function DarkLayout({
   const C = getC(isDark);
   const [showProfileMenu, setShowProfileMenu] = useState(false);
   const [searchFocused, setSearchFocused] = useState(false);
+  const [profile, setProfile] = useState<UserProfile | null>(null);
   const profileMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    fetchProfile().then(setProfile).catch(() => setProfile(null));
+  }, []);
 
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
@@ -163,10 +171,12 @@ export function DarkLayout({
                     className="w-7 h-7 rounded-full flex items-center justify-center text-[0.65rem] font-[700]"
                     style={{ background: C.redDim, color: C.red, border: '1px solid rgba(225,6,0,0.2)' }}
                   >
-                    RG
+                    {userInitials(profile)}
                   </div>
                   <div className="text-left hidden xl:block">
-                    <div className="text-[0.8rem] font-[500]" style={{ color: C.text }}>Rajesh</div>
+                    <div className="text-[0.8rem] font-[500]" style={{ color: C.text }}>
+                      {userDisplayName(profile).split(' ')[0]}
+                    </div>
                   </div>
                   <ChevronDown className="w-3.5 h-3.5" style={{ color: C.text3 }} />
                 </button>
@@ -186,8 +196,8 @@ export function DarkLayout({
                     }}
                   >
                     <div className="px-4 py-2.5" style={{ borderBottom: `1px solid ${C.border}` }}>
-                      <div className="text-sm font-[500]" style={{ color: C.text }}>Rajesh Gonuguntla</div>
-                      <div className="text-xs" style={{ color: C.text3 }}>Pro Member</div>
+                      <div className="text-sm font-[500]" style={{ color: C.text }}>{userDisplayName(profile)}</div>
+                      <div className="text-xs" style={{ color: C.text3 }}>{profile?.email ?? ''}</div>
                     </div>
                     <button
                       onClick={() => { navigate('/settings'); setShowProfileMenu(false); }}

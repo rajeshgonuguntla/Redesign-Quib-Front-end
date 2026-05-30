@@ -1,157 +1,11 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router';
 import { DarkLayout } from './DarkLayout';
 import { BookOpen, Clock, TrendingUp, CheckCircle2, PlayCircle, BarChart2, Zap } from 'lucide-react';
 import { YTThumbnail } from './YTThumbnail';
 import { useTheme, getC } from './ThemeContext';
-
-interface Course {
-  id: string;
-  title: string;
-  channel: string;
-  channelInitials: string;
-  channelColor: string;
-  category: string;
-  categoryColor: string;
-  videoId: string;
-  status: 'completed' | 'in-progress' | 'not-started';
-  progress: number;
-  score: number | null;
-  quizzes: number;
-  duration: string;
-  lastActivity: string;
-}
-
-const ALL_COURSES: Course[] = [
-  {
-    id: '1',
-    title: 'Introduction to Machine Learning',
-    channel: '3Blue1Brown',
-    channelInitials: '3B',
-    channelColor: '#4f8ef7',
-    category: 'AI & ML',
-    categoryColor: '#6366f1',
-    videoId: 'aircAruvnKk',
-    status: 'completed',
-    progress: 100,
-    score: 92,
-    quizzes: 3,
-    duration: '19 min',
-    lastActivity: '2 days ago',
-  },
-  {
-    id: '2',
-    title: 'React Hooks Complete Guide',
-    channel: 'Traversy Media',
-    channelInitials: 'TM',
-    channelColor: '#0ea5e9',
-    category: 'Web Dev',
-    categoryColor: '#06b6d4',
-    videoId: 'LDB4uaJ87e0',
-    status: 'in-progress',
-    progress: 60,
-    score: null,
-    quizzes: 2,
-    duration: '1h 48 min',
-    lastActivity: '1 week ago',
-  },
-  {
-    id: '3',
-    title: 'Advanced TypeScript Patterns',
-    channel: 'Fireship',
-    channelInitials: 'FS',
-    channelColor: '#ff6b35',
-    category: 'Programming',
-    categoryColor: '#22c55e',
-    videoId: 'ysEN5RaKOlA',
-    status: 'not-started',
-    progress: 0,
-    score: null,
-    quizzes: 1,
-    duration: '12 min',
-    lastActivity: '2 weeks ago',
-  },
-  {
-    id: '4',
-    title: 'Python for Data Science',
-    channel: 'freeCodeCamp',
-    channelInitials: 'FC',
-    channelColor: '#0a0a23',
-    category: 'Programming',
-    categoryColor: '#22c55e',
-    videoId: 'rfscVS0vtbw',
-    status: 'completed',
-    progress: 100,
-    score: 88,
-    quizzes: 4,
-    duration: '4h 26 min',
-    lastActivity: '3 weeks ago',
-  },
-  {
-    id: '5',
-    title: "Math's Fundamental Flaw",
-    channel: 'Veritasium',
-    channelInitials: 'VR',
-    channelColor: '#8b5cf6',
-    category: 'Mathematics',
-    categoryColor: '#3b82f6',
-    videoId: 'HeQX2HjkcNo',
-    status: 'in-progress',
-    progress: 35,
-    score: null,
-    quizzes: 2,
-    duration: '34 min',
-    lastActivity: '1 month ago',
-  },
-  {
-    id: '6',
-    title: 'Linear Algebra – Lecture 1',
-    channel: 'MIT OpenCourseWare',
-    channelInitials: 'MIT',
-    channelColor: '#a31f34',
-    category: 'Mathematics',
-    categoryColor: '#3b82f6',
-    videoId: 'ZK3O402wf1c',
-    status: 'completed',
-    progress: 100,
-    score: 95,
-    quizzes: 3,
-    duration: '39 min',
-    lastActivity: '1 month ago',
-  },
-  {
-    id: '7',
-    title: 'Build GPT from Scratch',
-    channel: 'Andrej Karpathy',
-    channelInitials: 'AK',
-    channelColor: '#7c3aed',
-    category: 'AI & ML',
-    categoryColor: '#6366f1',
-    videoId: 'kCc8FmEb1nY',
-    status: 'not-started',
-    progress: 0,
-    score: null,
-    quizzes: 1,
-    duration: '1h 56 min',
-    lastActivity: '2 months ago',
-  },
-  {
-    id: '8',
-    title: 'How Does the Immune System Work?',
-    channel: 'TED-Ed',
-    channelInitials: 'TE',
-    channelColor: '#e62b1e',
-    category: 'Biology',
-    categoryColor: '#10b981',
-    videoId: 'PSZwnBNDNf0',
-    status: 'completed',
-    progress: 100,
-    score: 90,
-    quizzes: 2,
-    duration: '5 min',
-    lastActivity: '2 months ago',
-  },
-];
+import type { EnrollmentCourse } from '../api/types';
+import { fetchEnrollments, fetchEnrollmentStats } from '../api/enrollments';
 
 const STATUS_CONFIG = {
   completed:    { label: 'Completed',   bg: 'rgba(34,197,94,0.1)',  color: '#22c55e', border: 'rgba(34,197,94,0.25)' },
@@ -164,22 +18,28 @@ export function MyQuizzes() {
   const { isDark } = useTheme();
   const C = getC(isDark);
   const [activeTab, setActiveTab] = useState<'all' | 'in-progress' | 'completed'>('all');
+  const [courses, setCourses] = useState<EnrollmentCourse[]>([]);
+  const [stats, setStats] = useState({ total: 0, inProgress: 0, completed: 0, avgScore: 0 });
+  const [loading, setLoading] = useState(true);
 
-  const filtered = ALL_COURSES.filter(c => {
+  useEffect(() => {
+    Promise.all([fetchEnrollments(), fetchEnrollmentStats()])
+      .then(([enrollmentList, enrollmentStats]) => {
+        setCourses(enrollmentList);
+        setStats(enrollmentStats);
+      })
+      .catch(() => {
+        setCourses([]);
+        setStats({ total: 0, inProgress: 0, completed: 0, avgScore: 0 });
+      })
+      .finally(() => setLoading(false));
+  }, []);
+
+  const filtered = courses.filter(c => {
     if (activeTab === 'in-progress') return c.status === 'in-progress' || c.status === 'not-started';
     if (activeTab === 'completed') return c.status === 'completed';
     return true;
   });
-
-  const stats = {
-    total: ALL_COURSES.length,
-    inProgress: ALL_COURSES.filter(c => c.status === 'in-progress').length,
-    completed: ALL_COURSES.filter(c => c.status === 'completed').length,
-    avgScore: Math.round(
-      ALL_COURSES.filter(c => c.score).reduce((a, c) => a + (c.score ?? 0), 0) /
-      ALL_COURSES.filter(c => c.score).length
-    ),
-  };
 
   const statCards = [
     { label: 'Total Courses', value: stats.total,      icon: BookOpen,      color: C.red },
@@ -189,10 +49,18 @@ export function MyQuizzes() {
   ];
 
   const tabs = [
-    { key: 'all' as const,         label: 'All Courses', count: ALL_COURSES.length },
+    { key: 'all' as const,         label: 'All Courses', count: stats.total },
     { key: 'in-progress' as const, label: 'In Progress', count: stats.inProgress },
     { key: 'completed' as const,   label: 'Completed',   count: stats.completed },
   ];
+
+  if (loading) {
+    return (
+      <DarkLayout activeNav="my-quizzes" showSearch={false} sectionLabel="LEARNING" title="My Courses" subtitle="Track your progress across all enrolled courses">
+        <div className="text-sm" style={{ color: C.text2 }}>Loading your courses…</div>
+      </DarkLayout>
+    );
+  }
 
   return (
     <DarkLayout activeNav="my-quizzes" showSearch={false} sectionLabel="LEARNING" title="My Courses" subtitle="Track your progress across all enrolled courses">
@@ -363,7 +231,7 @@ export function MyQuizzes() {
                     {course.status === 'completed' ? (
                       <>
                         <button
-                          onClick={() => navigate(`/results/${course.id}`)}
+                          onClick={() => navigate('/course-details', { state: { courseId: course.courseId } })}
                           className="flex-1 py-1.5 rounded-lg text-xs font-[600] text-white transition-all duration-200"
                           style={{ background: C.red, boxShadow: '0 2px 8px rgba(225,6,0,0.2)' }}
                           onMouseEnter={e => (e.currentTarget.style.opacity = '0.85')}
@@ -384,7 +252,7 @@ export function MyQuizzes() {
                     ) : course.status === 'in-progress' ? (
                       <>
                         <button
-                          onClick={() => navigate(`/quiz/${course.id}`)}
+                          onClick={() => navigate('/course-details', { state: { courseId: course.courseId } })}
                           className="flex-1 py-1.5 rounded-lg text-xs font-[600] text-white transition-all duration-200"
                           style={{ background: C.red, boxShadow: '0 2px 8px rgba(225,6,0,0.2)' }}
                           onMouseEnter={e => (e.currentTarget.style.opacity = '0.85')}
@@ -399,7 +267,7 @@ export function MyQuizzes() {
                       </>
                     ) : (
                       <button
-                        onClick={() => navigate(`/quiz/${course.id}`)}
+                        onClick={() => navigate('/course-details', { state: { courseId: course.courseId } })}
                         className="flex-1 py-1.5 rounded-lg text-xs font-[600] text-white transition-all duration-200"
                         style={{ background: C.red, boxShadow: '0 2px 8px rgba(225,6,0,0.2)' }}
                         onMouseEnter={e => (e.currentTarget.style.opacity = '0.85')}

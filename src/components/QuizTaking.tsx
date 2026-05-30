@@ -1,31 +1,17 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useNavigate, useParams, Link, useLocation } from 'react-router';
 import { Award, Clock, Flag, ChevronLeft, ChevronRight, CheckCircle, Sun, Moon } from 'lucide-react';
 import { useTheme, getC } from './ThemeContext';
+import { fetchQuiz, submitQuiz, type QuizMeta, type QuizQuestion } from '../api/quizzes';
 
-interface Question {
-  id: number;
-  type: 'mcq' | 'trueFalse' | 'shortAnswer';
-  question: string;
-  options?: string[];
-  answer?: string;
-  explanation?: string;
-}
-
-interface QuizMeta {
-  title: string;
-  channelName: string;
-  videoLength: string;
-  youtubeUrl: string;
-}
-const readStoredQuestions = (): Question[] => {
+const readStoredQuestions = (): QuizQuestion[] => {
   try {
     const raw = sessionStorage.getItem('generatedQuestions');
     if (!raw) {
       return [];
     }
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? (parsed as Question[]) : [];
+    return Array.isArray(parsed) ? (parsed as QuizQuestion[]) : [];
   } catch {
     return [];
   }
@@ -68,43 +54,60 @@ export function QuizTaking() {
   const [answers, setAnswers] = useState<Record<number, string | string[]>>({});
   const [flagged, setFlagged] = useState<Set<number>>(new Set());
   const [showSubmitModal, setShowSubmitModal] = useState(false);
-  const [questions] = useState<Question[]>(() => location.state?.questions ?? readStoredQuestions());
+  const [questions, setQuestions] = useState<QuizQuestion[]>(() => location.state?.questions ?? readStoredQuestions());
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const startTimeRef = useRef(Date.now());
 
-  const [videoMeta] = useState<QuizMeta>(() =>
+  const [videoMeta, setVideoMeta] = useState<QuizMeta>(() =>
     location.state?.videoMeta ?? readStoredVideoMeta(youtubeUrl)
   );
 
-  // 90 seconds per question, minimum 5 minutes
   const initialTime = Math.max(questions.length * 90, 300);
   const [timeLeft, setTimeLeft] = useState(initialTime);
 
-useEffect(() => {
-    setIsLoading(true);
-    setError(null);
-    if (!youtubeUrl) {
-      setError('YouTube URL is missing. Please go back and paste the video URL again.');
-      setIsLoading(false);
-      return;
-    }
+  useEffect(() => {
+    let mounted = true;
+    const loadQuiz = async () => {
+      setIsLoading(true);
+      setError(null);
 
-    if (questions.length === 0) {
-      setError('Quiz data is missing. Please generate the quiz again from setup.');
-      setIsLoading(false);
-      return;
-    }
+      if (questions.length > 0) {
+        setIsLoading(false);
+        return;
+      }
 
-    setIsLoading(false);
-  }, [youtubeUrl, questions]);
+      if (!id) {
+        setError('Quiz data is missing. Please generate the quiz again from setup.');
+        setIsLoading(false);
+        return;
+      }
 
+      try {
+        const loaded = await fetchQuiz(id);
+        if (!mounted) return;
+        setQuestions(loaded.questions);
+        setVideoMeta(loaded.meta);
+        setTimeLeft(Math.max(loaded.questions.length * 90, 300));
+        setIsLoading(false);
+      } catch {
+        if (!mounted) return;
+        setError('Could not load this quiz. Please try again from setup.');
+        setIsLoading(false);
+      }
+    };
 
-useEffect(() => {
+    loadQuiz();
+    return () => { mounted = false; };
+  }, [id, questions.length]);
+
+  useEffect(() => {
+    if (questions.length === 0 || isLoading) return;
     const timer = setInterval(() => {
       setTimeLeft((prev: number) => {
         if (prev <= 0) {
           clearInterval(timer);
-          handleSubmit();
           return 0;
         }
         return prev - 1;
@@ -112,7 +115,7 @@ useEffect(() => {
     }, 1000);
 
     return () => clearInterval(timer);
-  }, []);
+  }, [questions.length, isLoading]);
 
 
   const formatTime = (seconds: number) => {
@@ -121,11 +124,43 @@ useEffect(() => {
     return `${mins}:${secs.toString().padStart(2, '0')}`;
   };
 
-  const progress = ((currentQuestion + 1) / questions.length) * 100;
-  const handleAnswer = (answer: string) => setAnswers({ ...answers, [currentQuestion]: answer });
-  const handleNext = () => { if (currentQuestion < questions.length - 1) setCurrentQuestion(currentQuestion + 1); };
-  const handlePrevious = () => { if (currentQuestion > 0) setCurrentQuestion(currentQuestion - 1); };
+  const handleSubmit = async () => {
+    if (submitting || !id || questions.length === 0) {
+      navigate(`/results/${id}`, { state: { questions, answers, videoMeta } });
+      return;
+    }
+    setSubmitting(true);
+    try {
+      const timeSpentSeconds = Math.round((Date.now() - startTimeRef.current) / 1000);
+      const result = await submitQuiz(id, answers, questions, timeSpentSeconds);
+      navigate(`/results/${id}`, {
+        state: { questions, answers, videoMeta, submitResult: result },
+      });
+    } catch {
+      navigate(`/results/${id}`, { state: { questions, answers, videoMeta } });
+    } finally {
+      setSubmitting(false);
+    }
+  };
 
+  if (isLoading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center" style={{ background: C.bg, color: C.text2 }}>
+        Loading quiz…
+      </div>
+    );
+  }
+
+  if (error || questions.length === 0) {
+    return (
+      <div className="min-h-screen flex flex-col items-center justify-center gap-4" style={{ background: C.bg, color: C.text }}>
+        <p>{error ?? 'Quiz unavailable.'}</p>
+        <Link to="/home" style={{ color: C.red }}>Back to Home</Link>
+      </div>
+    );
+  }
+
+  const progress = ((currentQuestion + 1) / questions.length) * 100;
   const toggleFlag = () => {
     const newFlagged = new Set(flagged);
     if (newFlagged.has(currentQuestion)) newFlagged.delete(currentQuestion);
@@ -133,11 +168,10 @@ useEffect(() => {
     setFlagged(newFlagged);
   };
 
-  const handleSubmit = () => {
-    navigate(`/results/${id}`, {
-      state: { questions, answers, videoMeta },
-    });
-  };
+  const handleAnswer = (answer: string) => setAnswers({ ...answers, [currentQuestion]: answer });
+  const handleNext = () => { if (currentQuestion < questions.length - 1) setCurrentQuestion(currentQuestion + 1); };
+  const handlePrevious = () => { if (currentQuestion > 0) setCurrentQuestion(currentQuestion - 1); };
+
   const answeredCount = Object.keys(answers).length;
   const unansweredCount = questions.length - answeredCount;
 

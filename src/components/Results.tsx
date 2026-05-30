@@ -2,22 +2,7 @@ import { useState } from 'react';
 import { useNavigate, useParams, Link, useLocation } from 'react-router';
 import { ChevronDown, ChevronUp, CheckCircle, XCircle, Linkedin, Smile, Sun, Moon, FileText, Download, Share2, Link2, Check, Copy } from 'lucide-react';
 import { useTheme, getC } from './ThemeContext';
-
-interface Question {
-  id: number;
-  type: 'mcq' | 'trueFalse' | 'shortAnswer';
-  question: string;
-  options?: string[];
-  answer?: string;
-  explanation?: string;
-}
-
-interface QuizMeta {
-  title: string;
-  channelName: string;
-  videoLength: string;
-  youtubeUrl: string;
-}
+import type { QuizAttemptResult, QuizMeta, QuizQuestion } from '../api/quizzes';
 
 const readStored = <T,>(key: string, fallback: T): T => {
   try {
@@ -38,9 +23,10 @@ export function Results() {
   const [copied, setCopied] = useState(false);
   const [showShareMenu, setShowShareMenu] = useState(false);
 
-  const questions: Question[] =
-    location.state?.questions ?? readStored<Question[]>('generatedQuestions', []);
+  const questions: QuizQuestion[] =
+    location.state?.questions ?? readStored<QuizQuestion[]>('generatedQuestions', []);
   const answers: Record<number, string | string[]> = location.state?.answers ?? {};
+  const submitResult = location.state?.submitResult as QuizAttemptResult | undefined;
   const videoMeta: QuizMeta =
     location.state?.videoMeta ??
     readStored<QuizMeta>('generatedVideoMeta', {
@@ -53,31 +39,41 @@ export function Results() {
   const quizTitle = videoMeta.title || 'Generated Quiz';
   const shareUrl = `${window.location.origin}/quiz/${id}`;
 
-  const questionReview = questions.map((q, index) => {
-    const userAnswer = (answers[index] as string | undefined) ?? '';
-    const correctAnswer = q.answer ?? '';
-    const isCorrect =
-      correctAnswer.length > 0 &&
-      userAnswer.trim().toLowerCase() === correctAnswer.trim().toLowerCase();
-    return {
-      id: index,
-      question: q.question,
-      type: q.type,
-      userAnswer: userAnswer || 'Not answered',
-      correctAnswer,
-      isCorrect,
-      explanation: q.explanation ?? '',
-    };
-  });
+  const questionReview = submitResult?.questionReview?.length
+    ? submitResult.questionReview.map((q, index) => ({
+        id: index,
+        question: q.question,
+        type: q.type === 'true_false' ? 'trueFalse' as const : q.type === 'short_answer' ? 'shortAnswer' as const : 'mcq' as const,
+        userAnswer: q.userAnswer || 'Not answered',
+        correctAnswer: q.correctAnswer,
+        isCorrect: q.correct,
+        explanation: q.explanation ?? '',
+      }))
+    : questions.map((q, index) => {
+        const userAnswer = (answers[index] as string | undefined) ?? '';
+        const correctAnswer = q.answer ?? '';
+        const isCorrect =
+          correctAnswer.length > 0 &&
+          userAnswer.trim().toLowerCase() === correctAnswer.trim().toLowerCase();
+        return {
+          id: index,
+          question: q.question,
+          type: q.type,
+          userAnswer: userAnswer || 'Not answered',
+          correctAnswer,
+          isCorrect,
+          explanation: q.explanation ?? '',
+        };
+      });
 
-  const totalQuestions = questions.length;
-  const correctAnswers = questionReview.filter((q) => q.isCorrect).length;
-  const score = totalQuestions > 0 ? Math.round((correctAnswers / totalQuestions) * 100) : 0;
-  const passed = score >= 70;
+  const totalQuestions = submitResult?.totalCount ?? questions.length;
+  const correctAnswers = submitResult?.correctCount ?? questionReview.filter((q) => q.isCorrect).length;
+  const score = submitResult?.scorePercent ?? (totalQuestions > 0 ? Math.round((correctAnswers / totalQuestions) * 100) : 0);
+  const passed = submitResult?.passed ?? score >= 70;
   const shareText = `I scored ${score}% on "${quizTitle}" on Quib! Can you beat my score?`;
 
   const breakdown = (
-    ['mcq', 'trueFalse', 'shortAnswer'] as Question['type'][]
+    ['mcq', 'trueFalse', 'shortAnswer'] as QuizQuestion['type'][]
   )
     .map((type) => {
       const label =

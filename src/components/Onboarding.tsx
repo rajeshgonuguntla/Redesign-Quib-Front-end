@@ -1,39 +1,11 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import { useNavigate } from 'react-router';
 import { useTheme, getC } from './ThemeContext';
 import { Check, ArrowRight, ArrowLeft } from 'lucide-react';
-import { ALL_CREATORS } from '../data/creators';
+import type { Creator, Interest } from '../api/types';
+import { fetchAllCreators, fetchInterests } from '../api/catalog';
+import { saveOnboarding } from '../api/user';
 import { YTThumbnail } from './YTThumbnail';
-
-export const INTERESTS_KEY  = 'quib_interests';
-export const EDUCATORS_KEY  = 'quib_educators';
-
-interface Interest {
-  id: string;
-  label: string;
-  description: string;
-  color: string;
-  categories: string[];
-}
-
-const INTERESTS: Interest[] = [
-  { id: 'ai',           label: 'AI & Machine Learning', description: 'Neural networks, deep learning, LLMs',    color: '#6366f1', categories: ['AI / Machine Learning'] },
-  { id: 'programming',  label: 'Programming',           description: 'Python, JavaScript, algorithms',           color: '#22c55e', categories: ['Programming'] },
-  { id: 'math',         label: 'Mathematics',           description: 'Calculus, linear algebra, proofs',         color: '#3b82f6', categories: ['Mathematics'] },
-  { id: 'webdev',       label: 'Web Development',       description: 'React, CSS, backend APIs',                 color: '#06b6d4', categories: ['Web Development'] },
-  { id: 'datascience',  label: 'Data Science',          description: 'Statistics, visualisation, pandas',       color: '#8b5cf6', categories: ['AI / Machine Learning', 'Programming'] },
-  { id: 'physics',      label: 'Physics',               description: 'Mechanics, quantum, relativity',          color: '#f59e0b', categories: ['Mathematics'] },
-  { id: 'biology',      label: 'Biology',               description: 'Genetics, cells, evolution',              color: '#10b981', categories: ['Biology'] },
-  { id: 'chemistry',    label: 'Chemistry',             description: 'Organic, inorganic, reactions',           color: '#f97316', categories: ['Biology'] },
-  { id: 'cybersecurity',label: 'Cybersecurity',         description: 'Ethical hacking, cryptography',           color: '#ef4444', categories: ['Web Development', 'Programming'] },
-  { id: 'space',        label: 'Space & Astronomy',     description: 'Cosmology, planets, black holes',         color: '#a855f7', categories: ['Biology', 'Mathematics'] },
-  { id: 'history',      label: 'History',               description: 'World events, civilisations',             color: '#84cc16', categories: [] },
-  { id: 'economics',    label: 'Economics & Finance',   description: 'Markets, investing, micro/macro',         color: '#eab308', categories: [] },
-  { id: 'psychology',   label: 'Psychology',            description: 'Cognition, behaviour, neuroscience',      color: '#ec4899', categories: ['Biology'] },
-  { id: 'engineering',  label: 'Engineering',           description: 'Systems, circuits, mechanics',            color: '#64748b', categories: ['Mathematics', 'Programming'] },
-  { id: 'medicine',     label: 'Medicine & Health',     description: 'Anatomy, pharmacology, clinical',         color: '#14b8a6', categories: ['Biology'] },
-  { id: 'philosophy',   label: 'Philosophy',            description: 'Ethics, logic, epistemology',             color: '#f43f5e', categories: [] },
-];
 
 export function Onboarding() {
   const navigate = useNavigate();
@@ -41,8 +13,25 @@ export function Onboarding() {
   const C = getC(isDark);
 
   const [step, setStep] = useState<'interests' | 'educators' | 'done'>('interests');
+  const [interests, setInterests] = useState<Interest[]>([]);
+  const [allCreators, setAllCreators] = useState<Creator[]>([]);
   const [selectedInterests, setSelectedInterests] = useState<Set<string>>(new Set());
   const [selectedEducators, setSelectedEducators] = useState<Set<string>>(new Set());
+  const [saving, setSaving] = useState(false);
+  const [loadingCatalog, setLoadingCatalog] = useState(true);
+
+  useEffect(() => {
+    Promise.all([fetchInterests(), fetchAllCreators()])
+      .then(([interestList, creatorList]) => {
+        setInterests(interestList);
+        setAllCreators(creatorList);
+      })
+      .catch(() => {
+        setInterests([]);
+        setAllCreators([]);
+      })
+      .finally(() => setLoadingCatalog(false));
+  }, []);
 
   const toggleInterest = (id: string) => {
     setSelectedInterests(prev => {
@@ -60,54 +49,72 @@ export function Onboarding() {
     });
   };
 
-  // Collect all categories for selected interests
   const relevantCategories = useMemo(() => {
     const cats = new Set<string>();
-    INTERESTS.filter(i => selectedInterests.has(i.id)).forEach(i => i.categories.forEach(c => cats.add(c)));
+    interests.filter(i => selectedInterests.has(i.id)).forEach(i => i.categories.forEach(c => cats.add(c)));
     return cats;
-  }, [selectedInterests]);
+  }, [interests, selectedInterests]);
 
-  // Educators that match selected interest categories
   const relevantEducators = useMemo(() => {
-    if (relevantCategories.size === 0) return ALL_CREATORS;
-    return ALL_CREATORS.filter(c => relevantCategories.has(c.category));
-  }, [relevantCategories]);
+    if (relevantCategories.size === 0) return allCreators;
+    return allCreators.filter(c => relevantCategories.has(c.category));
+  }, [allCreators, relevantCategories]);
+
+  const persistOnboarding = async (creatorIds: string[], completed: boolean) => {
+    setSaving(true);
+    try {
+      await saveOnboarding({
+        interestIds: [...selectedInterests],
+        followedCreatorIds: creatorIds,
+        completed,
+      });
+    } finally {
+      setSaving(false);
+    }
+  };
 
   const handleInterestsContinue = () => {
-    localStorage.setItem(INTERESTS_KEY, JSON.stringify([...selectedInterests]));
     setStep('educators');
   };
 
-  const handleEducatorsContinue = () => {
-    localStorage.setItem(EDUCATORS_KEY, JSON.stringify([...selectedEducators]));
+  const handleEducatorsContinue = async () => {
+    await persistOnboarding([...selectedEducators], true);
     setStep('done');
     setTimeout(() => navigate('/home'), 800);
   };
 
-  const handleSkipEducators = () => {
-    localStorage.setItem(EDUCATORS_KEY, '[]');
+  const handleSkipEducators = async () => {
+    await persistOnboarding([], true);
     setStep('done');
     setTimeout(() => navigate('/home'), 800);
   };
+
+  if (loadingCatalog) {
+    return (
+      <div
+        className="min-h-screen flex items-center justify-center"
+        style={{ background: C.bg, color: C.text2, fontFamily: 'var(--display)' }}
+      >
+        Loading your learning preferences…
+      </div>
+    );
+  }
 
   return (
     <div
       className="min-h-screen flex flex-col items-center justify-start py-12 px-4"
       style={{ background: C.bg, color: C.text, fontFamily: 'var(--display)' }}
     >
-      {/* Background glow */}
       <div
         className="fixed inset-0 pointer-events-none"
         style={{ background: `radial-gradient(ellipse 80% 50% at 50% -10%, rgba(225,6,0,0.07) 0%, transparent 60%)` }}
       />
 
       <div className="relative z-10 w-full max-w-3xl">
-        {/* Logo */}
         <div className="text-center mb-10">
           <span className="text-[1.4rem] font-[700] tracking-tight" style={{ color: C.text }}>Quib</span>
         </div>
 
-        {/* Step indicator */}
         {step !== 'done' && (
           <div className="flex items-center justify-center gap-2 mb-10">
             {(['interests', 'educators'] as const).map((s, i) => (
@@ -132,7 +139,6 @@ export function Onboarding() {
           </div>
         )}
 
-        {/* ── DONE ── */}
         {step === 'done' && (
           <div className="flex flex-col items-center justify-center py-20 gap-5">
             <div className="w-16 h-16 rounded-full flex items-center justify-center" style={{ background: C.redDim, border: `2px solid ${C.red}` }}>
@@ -142,7 +148,6 @@ export function Onboarding() {
           </div>
         )}
 
-        {/* ── INTERESTS ── */}
         {step === 'interests' && (
           <>
             <div className="text-center mb-10">
@@ -158,7 +163,7 @@ export function Onboarding() {
             </div>
 
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3 mb-10">
-              {INTERESTS.map((interest) => {
+              {interests.map((interest) => {
                 const isSelected = selectedInterests.has(interest.id);
                 return (
                   <button
@@ -207,24 +212,19 @@ export function Onboarding() {
                   </p>
                 )}
               </div>
-              <div className="flex items-center gap-3">
-                <button
-                  onClick={handleInterestsContinue}
-                  disabled={selectedInterests.size < 2}
-                  className="flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-[600] text-white transition-all duration-200 disabled:opacity-40 disabled:cursor-not-allowed"
-                  style={{ background: C.red, boxShadow: selectedInterests.size >= 2 ? '0 4px 14px rgba(225,6,0,0.3)' : 'none' }}
-                  onMouseEnter={(e) => { if (selectedInterests.size >= 2) e.currentTarget.style.transform = 'translateY(-1px)'; }}
-                  onMouseLeave={(e) => { e.currentTarget.style.transform = 'translateY(0)'; }}
-                >
-                  Next
-                  <ArrowRight className="w-4 h-4" />
-                </button>
-              </div>
+              <button
+                onClick={handleInterestsContinue}
+                disabled={selectedInterests.size < 2}
+                className="flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-[600] text-white transition-all duration-200 disabled:opacity-40 disabled:cursor-not-allowed"
+                style={{ background: C.red, boxShadow: selectedInterests.size >= 2 ? '0 4px 14px rgba(225,6,0,0.3)' : 'none' }}
+              >
+                Next
+                <ArrowRight className="w-4 h-4" />
+              </button>
             </div>
           </>
         )}
 
-        {/* ── EDUCATORS ── */}
         {step === 'educators' && (
           <>
             <div className="text-center mb-10">
@@ -256,18 +256,15 @@ export function Onboarding() {
                     onMouseEnter={(e) => { if (!isSelected) e.currentTarget.style.borderColor = C.border2; }}
                     onMouseLeave={(e) => { if (!isSelected) e.currentTarget.style.borderColor = C.border; }}
                   >
-                    {/* Thumbnail */}
                     <div className="relative w-full overflow-hidden" style={{ aspectRatio: '16/9', background: C.bg2 }}>
                       <YTThumbnail videoId={creator.videoId} alt={creator.name} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" />
                       <div className="absolute inset-0" style={{ background: 'linear-gradient(to bottom, transparent 40%, rgba(0,0,0,0.55) 100%)' }} />
-                      {/* Category badge */}
                       <div
                         className="absolute bottom-2 left-2.5 px-2 py-0.5 rounded-full text-[0.6rem] font-[600]"
                         style={{ background: creator.color + '33', color: '#fff', border: `1px solid ${creator.color}66`, backdropFilter: 'blur(8px)' }}
                       >
                         {creator.category}
                       </div>
-                      {/* Check badge */}
                       {isSelected && (
                         <div
                           className="absolute top-2.5 right-2.5 w-6 h-6 rounded-full flex items-center justify-center"
@@ -278,7 +275,6 @@ export function Onboarding() {
                       )}
                     </div>
 
-                    {/* Info */}
                     <div className="p-3.5">
                       <p className="text-[0.85rem] font-[700] leading-snug mb-0.5" style={{ color: isSelected ? creator.color : C.text }}>
                         {creator.name}
@@ -320,22 +316,19 @@ export function Onboarding() {
               <div className="flex items-center gap-3">
                 <button
                   onClick={handleSkipEducators}
-                  className="text-sm transition-colors"
+                  disabled={saving}
+                  className="text-sm transition-colors disabled:opacity-50"
                   style={{ color: C.text3 }}
-                  onMouseEnter={(e) => (e.currentTarget.style.color = C.text)}
-                  onMouseLeave={(e) => (e.currentTarget.style.color = C.text3)}
                 >
                   Skip
                 </button>
                 <button
                   onClick={handleEducatorsContinue}
-                  disabled={selectedEducators.size < 1}
+                  disabled={selectedEducators.size < 1 || saving}
                   className="flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-[600] text-white transition-all duration-200 disabled:opacity-40 disabled:cursor-not-allowed"
                   style={{ background: C.red, boxShadow: selectedEducators.size >= 1 ? '0 4px 14px rgba(225,6,0,0.3)' : 'none' }}
-                  onMouseEnter={(e) => { if (selectedEducators.size >= 1) e.currentTarget.style.transform = 'translateY(-1px)'; }}
-                  onMouseLeave={(e) => { e.currentTarget.style.transform = 'translateY(0)'; }}
                 >
-                  Finish
+                  {saving ? 'Saving…' : 'Finish'}
                   <Check className="w-4 h-4" />
                 </button>
               </div>

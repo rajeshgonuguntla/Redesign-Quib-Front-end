@@ -1,45 +1,38 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router';
 import { DarkLayout } from './DarkLayout';
 import { Award, Download, Share2, Eye, Calendar, TrendingUp, ExternalLink, CheckCircle } from 'lucide-react';
 import { useTheme, getC } from './ThemeContext';
+import type { CertificateItem } from '../api/types';
+import { fetchCertificates, fetchCertificateStats } from '../api/certificates';
 
 export function MyCertificates() {
   const navigate = useNavigate();
   const { isDark } = useTheme();
   const C = getC(isDark);
   const [searchQuery, setSearchQuery] = useState('');
+  const [certificates, setCertificates] = useState<CertificateItem[]>([]);
+  const [stats, setStats] = useState({ total: 0, avgScore: 0, thisMonth: 0 });
+  const [loading, setLoading] = useState(true);
 
-  const certificates = [
-    {
-      id: '1', title: 'Introduction to Machine Learning', issueDate: 'February 17, 2026', score: 92,
-      certificateId: 'QUIB-2026-ML-8472', skills: ['Machine Learning', 'Python', 'Data Science'],
-    },
-    {
-      id: '2', title: 'Python for Data Science', issueDate: 'January 22, 2026', score: 88,
-      certificateId: 'QUIB-2026-PY-6253', skills: ['Python', 'Data Analysis', 'NumPy', 'Pandas'],
-    },
-    {
-      id: '3', title: 'CSS Grid and Flexbox Mastery', issueDate: 'January 15, 2026', score: 95,
-      certificateId: 'QUIB-2026-CS-9381', skills: ['CSS', 'Web Design', 'Responsive Design'],
-    },
-    {
-      id: '4', title: 'JavaScript ES6+ Features', issueDate: 'December 28, 2025', score: 90,
-      certificateId: 'QUIB-2025-JS-7462', skills: ['JavaScript', 'ES6', 'Modern JavaScript'],
-    },
-  ];
+  useEffect(() => {
+    Promise.all([fetchCertificates(), fetchCertificateStats()])
+      .then(([certList, certStats]) => {
+        setCertificates(certList);
+        setStats(certStats);
+      })
+      .catch(() => {
+        setCertificates([]);
+        setStats({ total: 0, avgScore: 0, thisMonth: 0 });
+      })
+      .finally(() => setLoading(false));
+  }, []);
 
   const filteredCertificates = certificates.filter(
     (cert) =>
       cert.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
       cert.certificateId.toLowerCase().includes(searchQuery.toLowerCase())
   );
-
-  const stats = {
-    total: certificates.length,
-    avgScore: Math.round(certificates.reduce((acc, c) => acc + c.score, 0) / certificates.length),
-    thisMonth: certificates.filter((c) => c.issueDate.includes('February 2026')).length,
-  };
 
   const statCards = [
     { label: 'Total Certificates', value: stats.total, icon: Award, color: C.red },
@@ -56,6 +49,10 @@ export function MyCertificates() {
       searchValue={searchQuery}
       onSearchChange={setSearchQuery}
     >
+      {loading ? (
+        <div className="text-sm" style={{ color: C.text2 }}>Loading certificates…</div>
+      ) : (
+        <>
       {/* Stats Cards */}
       <div className="grid grid-cols-3 gap-4 mb-8">
         {statCards.map((s) => (
@@ -222,6 +219,8 @@ export function MyCertificates() {
           ))
         )}
       </div>
+        </>
+      )}
     </DarkLayout>
   );
 }

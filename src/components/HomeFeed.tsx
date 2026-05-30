@@ -1,4 +1,4 @@
-import { useRef, useMemo, useState } from 'react';
+import { useRef, useState, useEffect } from 'react';
 import { useNavigate } from 'react-router';
 import { clearToken } from '../auth';
 import {
@@ -6,8 +6,16 @@ import {
   LogOut, Sun, Moon, ChevronLeft, ChevronRight, ListVideo, Play,
 } from 'lucide-react';
 import { useTheme, getC } from './ThemeContext';
-import { CREATORS, POPULAR, ALL_CREATORS, type Creator } from '../data/creators';
-import { EDUCATORS_KEY } from './Onboarding';
+import type { Creator, CourseSummary } from '../api/types';
+import { userDisplayName, userInitials } from '../api/types';
+import {
+  fetchCreatorsByCategory,
+  fetchCoursesByCategory,
+  fetchCoursesByInterests,
+  fetchFollowedCreators,
+  fetchPopularCreators,
+} from '../api/catalog';
+import { fetchProfile } from '../api/user';
 import { YTThumbnail } from './YTThumbnail';
 
 const NAV = [
@@ -31,16 +39,47 @@ export function HomeFeed() {
   const { isDark, toggleTheme } = useTheme();
   const C = getC(isDark);
 
-  const forYouCreators = useMemo(() => {
-    try {
-      const saved = localStorage.getItem(EDUCATORS_KEY);
-      const ids: string[] = saved ? JSON.parse(saved) : [];
-      if (ids.length > 0) {
-        const ordered = ids.map(id => ALL_CREATORS.find(c => c.id === id)).filter(Boolean) as Creator[];
-        return ordered;
-      }
-    } catch { /* ignore */ }
-    return CREATORS;
+  const [forYouCreators, setForYouCreators] = useState<Creator[]>([]);
+  const [forYouCourses, setForYouCourses] = useState<CourseSummary[]>([]);
+  const [popularCreators, setPopularCreators] = useState<Creator[]>([]);
+  const [topicCreators, setTopicCreators] = useState<Record<string, Creator[]>>({});
+  const [topicCourses, setTopicCourses] = useState<Record<string, CourseSummary[]>>({});
+  const [profileName, setProfileName] = useState('Learner');
+  const [profileInitials, setProfileInitials] = useState('?');
+
+  useEffect(() => {
+    fetchFollowedCreators().then(setForYouCreators).catch(() => setForYouCreators([]));
+    fetchPopularCreators().then(setPopularCreators).catch(() => setPopularCreators([]));
+    fetchProfile()
+      .then((profile) => {
+        setProfileName(userDisplayName(profile));
+        setProfileInitials(userInitials(profile));
+        const interestIds = profile.interestIds ?? [];
+        if (interestIds.length > 0) {
+          fetchCoursesByInterests(interestIds)
+            .then(setForYouCourses)
+            .catch(() => setForYouCourses([]));
+        }
+      })
+      .catch(() => undefined);
+
+    Promise.all(
+      TOPIC_SECTIONS.map(async (section) => {
+        const [creators, courses] = await Promise.all([
+          fetchCreatorsByCategory(section.category),
+          fetchCoursesByCategory(section.category),
+        ]);
+        return [section.id, { creators, courses }] as const;
+      }),
+    )
+      .then((entries) => {
+        setTopicCreators(Object.fromEntries(entries.map(([id, data]) => [id, data.creators])));
+        setTopicCourses(Object.fromEntries(entries.map(([id, data]) => [id, data.courses])));
+      })
+      .catch(() => {
+        setTopicCreators({});
+        setTopicCourses({});
+      });
   }, []);
 
   const [courseUrl, setCourseUrl] = useState('');
@@ -57,8 +96,10 @@ export function HomeFeed() {
   };
 
   const creatorScrollRef = useRef<HTMLDivElement>(null);
+  const forYouCoursesScrollRef = useRef<HTMLDivElement>(null);
   const popularScrollRef = useRef<HTMLDivElement>(null);
   const topicScrollRefs = useRef<(HTMLDivElement | null)[]>([]);
+  const topicCourseScrollRefs = useRef<(HTMLDivElement | null)[]>([]);
 
   const scroll = (ref: React.RefObject<HTMLDivElement | null>, dir: 'left' | 'right') => {
     ref.current?.scrollBy({ left: dir === 'right' ? SCROLL_AMT : -SCROLL_AMT, behavior: 'smooth' });
@@ -68,7 +109,14 @@ export function HomeFeed() {
     topicScrollRefs.current[index]?.scrollBy({ left: dir === 'right' ? SCROLL_AMT : -SCROLL_AMT, behavior: 'smooth' });
   };
 
+  const scrollTopicCourses = (index: number, dir: 'left' | 'right') => {
+    topicCourseScrollRefs.current[index]?.scrollBy({ left: dir === 'right' ? SCROLL_AMT : -SCROLL_AMT, behavior: 'smooth' });
+  };
+
   const handleCreatorClick = (creator: Creator) => navigate(`/educator/${creator.id}`);
+  const handleCourseClick = (course: CourseSummary) => {
+    navigate('/course-details', { state: { courseId: course.courseId } });
+  };
 
   const scrollBtnStyle = {
     base:  { background: isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.07)', color: C.text2 },
@@ -112,9 +160,9 @@ export function HomeFeed() {
         <div className="px-3 pb-5 pt-3 space-y-1" style={{ borderTop: `1px solid ${C.border}` }}>
           <div className="flex items-center gap-3 px-3.5 py-2.5 rounded-lg">
             <div className="w-7 h-7 rounded-full flex items-center justify-center text-[0.62rem] font-[700] text-white flex-shrink-0" style={{ background: C.red }}>
-              RG
+              {profileInitials}
             </div>
-            <p className="text-[0.82rem] font-[600] truncate" style={{ color: C.text }}>Rajesh G.</p>
+            <p className="text-[0.82rem] font-[600] truncate" style={{ color: C.text }}>{profileName}</p>
           </div>
           <div className="flex gap-1.5 pt-1">
             <button
@@ -231,6 +279,26 @@ export function HomeFeed() {
           <CreatorRow creators={forYouCreators} scrollRef={creatorScrollRef} onCreatorClick={handleCreatorClick} C={C} />
         </div>
 
+        {forYouCourses.length > 0 && (
+          <div className="px-8 pb-10">
+            <div className="mb-8" style={{ borderTop: `1px solid ${C.border}` }} />
+            <SectionHeader
+              label="Based on your interests"
+              title="Courses for you"
+              onLeft={() => scroll(forYouCoursesScrollRef, 'left')}
+              onRight={() => scroll(forYouCoursesScrollRef, 'right')}
+              btnStyle={scrollBtnStyle}
+              C={C}
+            />
+            <CourseRow
+              courses={forYouCourses}
+              scrollRef={forYouCoursesScrollRef}
+              onCourseClick={handleCourseClick}
+              C={C}
+            />
+          </div>
+        )}
+
         {/* Popular this week */}
         <div className="px-8 pb-10">
           <div className="mb-8" style={{ borderTop: `1px solid ${C.border}` }} />
@@ -247,7 +315,7 @@ export function HomeFeed() {
             style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' } as React.CSSProperties}
           >
             <div className="grid grid-rows-3 grid-flow-col gap-x-8 gap-y-0" style={{ gridAutoColumns: '30%' }}>
-              {POPULAR.map((creator, i) => (
+              {popularCreators.map((creator, i) => (
                 <div
                   key={creator.id}
                   className="flex items-center gap-4 py-4 cursor-pointer group"
@@ -269,8 +337,9 @@ export function HomeFeed() {
 
         {/* Topic sections — all categories */}
         {TOPIC_SECTIONS.map((section, index) => {
-          const creators = ALL_CREATORS.filter((c) => c.category === section.category);
-          if (creators.length === 0) return null;
+          const creators = topicCreators[section.id] ?? [];
+          const courses = topicCourses[section.id] ?? [];
+          if (creators.length === 0 && courses.length === 0) return null;
           return (
             <div key={section.id} className="px-8 pb-10">
               <div className="mb-8" style={{ borderTop: `1px solid ${C.border}` }} />
@@ -282,13 +351,43 @@ export function HomeFeed() {
                 btnStyle={scrollBtnStyle}
                 C={C}
               />
-              <CreatorRow
-                creators={creators}
-                scrollRef={{ current: null } as React.RefObject<HTMLDivElement | null>}
-                scrollRefCallback={(el) => { topicScrollRefs.current[index] = el; }}
-                onCreatorClick={handleCreatorClick}
-                C={C}
-              />
+              {creators.length > 0 && (
+                <CreatorRow
+                  creators={creators}
+                  scrollRef={{ current: null } as React.RefObject<HTMLDivElement | null>}
+                  scrollRefCallback={(el) => { topicScrollRefs.current[index] = el; }}
+                  onCreatorClick={handleCreatorClick}
+                  C={C}
+                />
+              )}
+              {courses.length > 0 && (
+                <div className={creators.length > 0 ? 'mt-8' : undefined}>
+                  <div className="flex items-end justify-between mb-4">
+                    <p className="text-[0.95rem] font-[600]" style={{ color: C.text2 }}>Courses</p>
+                    <div className="flex items-center gap-2">
+                      {([['left', () => scrollTopicCourses(index, 'left')], ['right', () => scrollTopicCourses(index, 'right')]] as const).map(([dir, handler]) => (
+                        <button
+                          key={dir}
+                          onClick={handler}
+                          className="w-8 h-8 rounded-full flex items-center justify-center transition-all duration-150"
+                          style={scrollBtnStyle.base}
+                          onMouseEnter={(e) => Object.assign(e.currentTarget.style, scrollBtnStyle.hover)}
+                          onMouseLeave={(e) => Object.assign(e.currentTarget.style, scrollBtnStyle.base)}
+                        >
+                          {dir === 'left' ? <ChevronLeft className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <CourseRow
+                    courses={courses}
+                    scrollRef={{ current: null } as React.RefObject<HTMLDivElement | null>}
+                    scrollRefCallback={(el) => { topicCourseScrollRefs.current[index] = el; }}
+                    onCourseClick={handleCourseClick}
+                    C={C}
+                  />
+                </div>
+              )}
             </div>
           );
         })}
@@ -341,6 +440,61 @@ function CreatorRow({ creators, scrollRef, scrollRefCallback, onCreatorClick, C 
           </div>
           <p className="text-[0.88rem] font-[700] leading-snug truncate" style={{ color: C.text }}>{creator.name}</p>
           <p className="text-[0.75rem] mt-0.5 leading-snug" style={{ color: C.text3 }}>{creator.tagline}</p>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/* ── Reusable course card row ── */
+interface CourseRowProps {
+  courses: CourseSummary[];
+  scrollRef?: React.RefObject<HTMLDivElement | null>;
+  scrollRefCallback?: (el: HTMLDivElement | null) => void;
+  onCourseClick: (c: CourseSummary) => void;
+  C: ReturnType<typeof getC>;
+}
+
+function CourseRow({ courses, scrollRef, scrollRefCallback, onCourseClick, C }: CourseRowProps) {
+  return (
+    <div
+      ref={(el) => {
+        if (scrollRefCallback) scrollRefCallback(el);
+        else if (scrollRef && 'current' in scrollRef) (scrollRef as React.MutableRefObject<HTMLDivElement | null>).current = el;
+      }}
+      className="flex gap-4 overflow-x-auto pb-2"
+      style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' } as React.CSSProperties}
+    >
+      {courses.map((course) => (
+        <div
+          key={course.courseId}
+          className="flex-shrink-0 w-[240px] cursor-pointer group"
+          onClick={() => onCourseClick(course)}
+        >
+          <div className="rounded-2xl overflow-hidden mb-3 relative" style={{ aspectRatio: '16/9', background: C.bg2 }}>
+            {course.youtubeVideoId ? (
+              <YTThumbnail videoId={course.youtubeVideoId} alt={course.title} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" />
+            ) : (
+              <div className="w-full h-full flex items-center justify-center text-xs" style={{ color: C.text3 }}>Course</div>
+            )}
+            <div className="absolute inset-0" style={{ background: 'linear-gradient(to bottom, transparent 40%, rgba(0,0,0,0.65) 100%)' }} />
+            <div
+              className="absolute bottom-3 left-3 px-2 py-0.5 rounded-full text-[0.62rem] font-[600]"
+              style={{ background: course.categoryColor + '33', color: '#fff', border: `1px solid ${course.categoryColor}66`, backdropFilter: 'blur(8px)' }}
+            >
+              {course.category}
+            </div>
+            {course.durationLabel && (
+              <div className="absolute top-3 right-3 px-2 py-0.5 rounded-md text-[0.62rem] font-[600]" style={{ background: 'rgba(0,0,0,0.55)', color: '#fff' }}>
+                {course.durationLabel}
+              </div>
+            )}
+          </div>
+          <p className="text-[0.88rem] font-[700] leading-snug line-clamp-2" style={{ color: C.text }}>{course.title}</p>
+          <p className="text-[0.75rem] mt-0.5 truncate" style={{ color: C.text3 }}>
+            {course.channelName || 'Community course'}
+            {course.moduleCount > 0 && ` · ${course.moduleCount} modules`}
+          </p>
         </div>
       ))}
     </div>

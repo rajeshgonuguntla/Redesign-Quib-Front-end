@@ -1,20 +1,62 @@
+import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import { Button } from './Button';
 import { Card } from './Card';
 import { Award, Download, Copy, Linkedin, CheckCircle, QrCode } from 'lucide-react';
+import { fetchCertificates } from '../api/certificates';
+import { fetchProfile } from '../api/user';
+import { userDisplayName } from '../api/types';
 
 export function Certificate() {
   const navigate = useNavigate();
   const { id } = useParams();
+  const [loading, setLoading] = useState(true);
+  const [certificateData, setCertificateData] = useState({
+    userName: 'Learner',
+    courseTitle: '',
+    score: 0,
+    date: '',
+    certificateId: '',
+    verificationUrl: '',
+  });
 
-  const certificateData = {
-    userName: 'Rajesh Gonuguntla',
-    courseTitle: 'Introduction to Machine Learning',
-    score: 92,
-    date: 'February 17, 2026',
-    certificateId: 'QUIB-2026-ML-8472',
-    verificationUrl: 'quib.ai/verify/QUIB-2026-ML-8472'
-  };
+  useEffect(() => {
+    if (!id) {
+      setLoading(false);
+      return;
+    }
+    Promise.all([fetchCertificates(), fetchProfile()])
+      .then(([certs, profile]) => {
+        const cert = certs.find((c) => c.id === id);
+        if (!cert) return;
+        setCertificateData({
+          userName: userDisplayName(profile),
+          courseTitle: cert.title,
+          score: cert.score,
+          date: cert.issueDate,
+          certificateId: cert.certificateId,
+          verificationUrl: `${window.location.host}/verify/${cert.certificateId}`,
+        });
+      })
+      .finally(() => setLoading(false));
+  }, [id]);
+
+  if (loading) {
+    return (
+      <div className="min-h-screen bg-gray-50 flex items-center justify-center">
+        Loading certificate…
+      </div>
+    );
+  }
+
+  if (!certificateData.certificateId) {
+    return (
+      <div className="min-h-screen bg-gray-50 flex flex-col items-center justify-center gap-4">
+        <p>Certificate not found.</p>
+        <Button variant="ghost" onClick={() => navigate('/certificates')}>Back to Certificates</Button>
+      </div>
+    );
+  }
 
   const handleDownload = () => {
     alert('Certificate downloaded!');

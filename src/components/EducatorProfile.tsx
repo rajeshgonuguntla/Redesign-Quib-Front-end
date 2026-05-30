@@ -1,7 +1,9 @@
+import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import { ArrowLeft, Play, BookOpen, Video } from 'lucide-react';
 import { useTheme, getC } from './ThemeContext';
-import { ALL_CREATORS } from '../data/creators';
+import type { Creator } from '../api/types';
+import { fetchCreator } from '../api/catalog';
 import { YTThumbnail } from './YTThumbnail';
 
 export function EducatorProfile() {
@@ -9,8 +11,27 @@ export function EducatorProfile() {
   const navigate = useNavigate();
   const { isDark } = useTheme();
   const C = getC(isDark);
+  const [creator, setCreator] = useState<Creator | null>(null);
+  const [loading, setLoading] = useState(true);
 
-  const creator = ALL_CREATORS.find((c) => c.id === id);
+  useEffect(() => {
+    if (!id) {
+      setLoading(false);
+      return;
+    }
+    fetchCreator(id)
+      .then(setCreator)
+      .catch(() => setCreator(null))
+      .finally(() => setLoading(false));
+  }, [id]);
+
+  if (loading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center" style={{ background: C.bg, color: C.text2 }}>
+        Loading educator profile…
+      </div>
+    );
+  }
 
   if (!creator) {
     return (

@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router';
 import axios from 'axios';
+import { fetchCourse } from '../api/courses';
 import {
   Sun, Moon, ChevronDown, ChevronRight,
   PlayCircle, FileText, CheckCircle,
@@ -307,6 +308,7 @@ export function CourseDetails() {
   const location = useLocation();
 
   const youtubeUrl: string = location.state?.youtubeUrl ?? sessionStorage.getItem('courseYoutubeUrl') ?? '';
+  const courseId: string = location.state?.courseId ?? '';
 
   const [course, setCourse] = useState<Course | null>(null);
   const [loading, setLoading] = useState(true);
@@ -327,209 +329,40 @@ export function CourseDetails() {
     if (youtubeUrl) sessionStorage.setItem('courseYoutubeUrl', youtubeUrl);
   }, [youtubeUrl]);
 
-  const MOCK_COURSE: Course = {
-    title: 'Mastering React: From Fundamentals to Advanced Patterns',
-    description:
-      'A comprehensive course built from your video that takes you from core React concepts all the way to production-ready patterns. You will understand the component model deeply, manage state at scale, optimise rendering performance, and ship maintainable, well-tested applications.',
-    difficulty: 'Intermediate',
-    date: '4/18/2026',
-    videoTitle: 'React Full Course 2024',
-    channelName: 'Traversy Media',
-    videoLength: '2h 34m',
-    modules: [
-      {
-        id: 'm1',
-        title: 'React Fundamentals',
-        description:
-          'Get comfortable with JSX, props, and the component model. By the end of this module you will be able to build static UIs composed of reusable components and understand how React reconciles the virtual DOM.',
-        lessons: [
-          { id: 'l1', title: 'What is React and why it exists', duration: '6 min', type: 'video' },
-          { id: 'l2', title: 'JSX syntax deep dive', duration: '9 min', type: 'video' },
-          { id: 'l3', title: 'Props and component composition', duration: '11 min', type: 'reading' },
-          { id: 'l4', title: 'Lists, keys, and conditional rendering', duration: '8 min', type: 'video' },
-        ],
-        quiz: [
-          {
-            question: 'What does JSX compile to under the hood?',
-            options: ['HTML strings', 'React.createElement calls', 'Virtual DOM nodes directly', 'TypeScript decorators'],
-            answer: 1,
-          },
-          {
-            question: 'Which prop is required when rendering a list of elements to help React track items?',
-            options: ['id', 'index', 'key', 'ref'],
-            answer: 2,
-          },
-          {
-            question: 'What is the correct way to pass a number as a prop in JSX?',
-            options: ['count="5"', 'count={5}', 'count=5', '{count: 5}'],
-            answer: 1,
-          },
-          {
-            question: 'Which of the following statements about components is true?',
-            options: [
-              'Components must always return a single DOM element',
-              'Class components are required for stateful logic',
-              'A component name must start with a capital letter',
-              'Props can be mutated inside the component',
-            ],
-            answer: 2,
-          },
-        ],
-      },
-      {
-        id: 'm2',
-        title: 'State & the React Hooks System',
-        description:
-          'Learn how useState, useEffect, useRef, and custom hooks let you encapsulate and reuse stateful logic. This module also covers the Rules of Hooks and common pitfalls like stale closures.',
-        lessons: [
-          { id: 'l5', title: 'useState — local component state', duration: '10 min', type: 'video' },
-          { id: 'l6', title: 'useEffect and the dependency array', duration: '13 min', type: 'video' },
-          { id: 'l7', title: 'useRef and accessing DOM nodes', duration: '7 min', type: 'reading' },
-          { id: 'l8', title: 'Building your first custom hook', duration: '12 min', type: 'video' },
-        ],
-        quiz: [
-          {
-            question: 'What triggers a component to re-render?',
-            options: ['A variable assignment inside the component', 'A state update via the setter', 'Any function call inside the component', 'Reading a ref value'],
-            answer: 1,
-          },
-          {
-            question: 'An empty dependency array [] in useEffect means the effect runs…',
-            options: ['On every render', 'Never', 'Only on mount (and cleanup on unmount)', 'Only when the component unmounts'],
-            answer: 2,
-          },
-          {
-            question: 'What value does useRef return?',
-            options: ['The current DOM node', 'A mutable object with a .current property', 'A new state variable', 'A callback function'],
-            answer: 1,
-          },
-          {
-            question: 'Which rule must you follow when calling hooks?',
-            options: [
-              'Hooks can only be called inside class components',
-              'Hooks must be called conditionally for performance',
-              'Hooks must be called at the top level of a React function',
-              'Hooks cannot be used inside custom hooks',
-            ],
-            answer: 2,
-          },
-        ],
-      },
-      {
-        id: 'm3',
-        title: 'State Management at Scale',
-        description:
-          "Explore when local state isn't enough. This module covers the Context API for global state, useReducer for complex state transitions, and an introduction to external libraries like Zustand.",
-        lessons: [
-          { id: 'l9', title: 'Prop drilling and why it hurts', duration: '8 min', type: 'reading' },
-          { id: 'l10', title: 'Context API — createContext and useContext', duration: '14 min', type: 'video' },
-          { id: 'l11', title: 'useReducer for complex state', duration: '11 min', type: 'video' },
-          { id: 'l12', title: 'Introduction to Zustand', duration: '10 min', type: 'video' },
-        ],
-        quiz: [
-          {
-            question: 'What problem does the Context API primarily solve?',
-            options: ['Server-side rendering', 'Prop drilling across many component levels', 'Asynchronous data fetching', 'Component styling'],
-            answer: 1,
-          },
-          {
-            question: 'useReducer is most useful when…',
-            options: [
-              'You have a single boolean toggle',
-              'State transitions depend on the previous state and multiple sub-values',
-              'You need to fetch data from an API',
-              'You want to avoid re-renders entirely',
-            ],
-            answer: 1,
-          },
-          {
-            question: 'In the Context API, which component makes a value available to descendants?',
-            options: ['Context.Consumer', 'Context.Provider', 'Context.Selector', 'Context.Dispatcher'],
-            answer: 1,
-          },
-          {
-            question: 'Zustand stores state…',
-            options: ['Inside Redux reducers', 'Outside the React component tree', 'Only in localStorage', 'Inside a context provider'],
-            answer: 1,
-          },
-        ],
-      },
-      {
-        id: 'm4',
-        title: 'Performance & Production Patterns',
-        description:
-          'Ship fast, maintainable React apps. Topics include memoisation with useMemo and useCallback, code splitting with React.lazy, error boundaries, and best practices for testing with React Testing Library.',
-        lessons: [
-          { id: 'l13', title: 'useMemo and useCallback — when to reach for them', duration: '12 min', type: 'video' },
-          { id: 'l14', title: 'Code splitting with React.lazy and Suspense', duration: '9 min', type: 'video' },
-          { id: 'l15', title: 'Error boundaries', duration: '7 min', type: 'reading' },
-          { id: 'l16', title: 'Testing with React Testing Library', duration: '15 min', type: 'video' },
-        ],
-        quiz: [
-          {
-            question: 'What does React.memo do?',
-            options: [
-              'Memoises the return value of a hook',
-              'Prevents a component from re-rendering if its props have not changed',
-              'Caches API responses',
-              'Delays rendering until data is ready',
-            ],
-            answer: 1,
-          },
-          {
-            question: 'React.lazy is used together with which component to show a fallback while loading?',
-            options: ['ErrorBoundary', 'StrictMode', 'Suspense', 'Transition'],
-            answer: 2,
-          },
-          {
-            question: 'An Error Boundary must be implemented as…',
-            options: ['A function component with try/catch', 'A class component with componentDidCatch', 'A custom hook', 'A context provider'],
-            answer: 1,
-          },
-          {
-            question: 'React Testing Library encourages testing…',
-            options: ['Implementation details like state variables', 'Component internals via instance methods', 'Behaviour from the user\'s perspective', 'Only snapshot tests'],
-            answer: 2,
-          },
-        ],
-      },
-    ],
-  };
-
   useEffect(() => {
     let mounted = true;
     const interval = setInterval(() => setProgress((p) => (p >= 90 ? 90 : p + 10)), 400);
 
-    const generate = async () => {
-      if (!youtubeUrl) {
-        setError('No YouTube URL provided. Please go back and paste a video link.');
+    const loadCourse = async () => {
+      if (!courseId && !youtubeUrl) {
+        setError('No course selected. Please go back and choose a course.');
         setLoading(false);
         clearInterval(interval);
         return;
       }
       try {
-        const res = await axios.post('/api/course/generate', { youtubeUrl });
+        const data: Course = courseId
+          ? await fetchCourse(courseId)
+          : (await axios.post('/api/course/generate', { youtubeUrl })).data;
         if (!mounted) return;
-        const data: Course = res.data;
         setCourse(data);
         setExpandedModules(new Set([data.modules[0]?.id]));
         setProgress(100);
         setLoading(false);
       } catch {
         if (!mounted) return;
-        // Backend unavailable — show the mock course so the UI can be previewed
-        setCourse(MOCK_COURSE);
-        setExpandedModules(new Set([MOCK_COURSE.modules[0].id]));
-        setProgress(100);
+        setError(courseId
+          ? 'Could not load this course. It may have been removed or you may not have access.'
+          : 'Could not generate course from that URL. Check the link and try again.');
         setLoading(false);
       } finally {
         clearInterval(interval);
       }
     };
 
-    generate();
+    loadCourse();
     return () => { mounted = false; clearInterval(interval); };
-  }, [youtubeUrl]);
+  }, [youtubeUrl, courseId]);
 
   const toggleModule = (id: string) => setExpandedModules((prev) => {
     const next = new Set(prev);
